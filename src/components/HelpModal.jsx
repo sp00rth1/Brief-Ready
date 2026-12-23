@@ -3,23 +3,23 @@ import { useEffect } from 'react'
 const STEPS = [
   {
     num: '1',
-    title: 'Paste a messy client message',
-    desc: 'Drop any raw email, WhatsApp, or brief into Panel 1 — or click "Use sample" to test it immediately.',
+    title: 'Paste the Message',
+    desc: 'Drop any messy email, WhatsApp chat or rough project note into the first box (Panel 1 : Raw client request). Just testing the app? Click "Use sample" to try it right away.',
   },
   {
     num: '2',
-    title: 'Check warnings & redact',
-    desc: 'BriefReady automatically flags sensitive data (emails, phones, keys) and vague scope-creep wording. Click "Redact all" to scrub PII before analyzing.',
+    title: 'Check Warnings & Hide Private Info',
+    desc: 'The app spots two things : private info (emails, phone numbers or secret keys) and vague wording that could turn into surprise extra work. Click "Redact all" to hide the private info before moving on.',
   },
   {
     num: '3',
-    title: 'Click "Analyze request"',
-    desc: 'Panel 2 audits every requirement (Confirmed, Unclear, Missing). Panel 3 builds your Draft Brief, Live Checklist, and Ballpark Quote & Timeline.',
+    title: 'Check Panel 2 & Click "Audit"',
+    desc: 'Panel 2 (Draft brief & checklist) builds a clean summary, checklist, client questions, and a rough cost and time estimate. Click "Audit" in the top bar to sort and edit what is Confirmed, Unclear, or Missing.',
   },
   {
     num: '4',
-    title: 'Send the clarifying reply',
-    desc: 'Scroll down to Client Reply, pick Email or WhatsApp/Slack mode, and copy or open your ready-to-send message — blockers first.',
+    title: 'Send the Reply',
+    desc: 'Open the highlighted "Reply" tab in Panel 2, choose Email or WhatsApp/Slack mode, and copy or open the finished message. It asks the biggest questions holding up the project first.',
   },
 ]
 
@@ -41,7 +41,7 @@ export default function HelpModal({ open, onClose }) {
           <button type="button" className="btn ghost sm" onClick={onClose} aria-label="Close guide">✕</button>
         </div>
         <p className="muted small" style={{ marginTop: 0 }}>
-          Turn vague client messages into a clear scope, ballpark quote, and ready-to-send reply in 4 steps:
+          Turn a messy client message into a clear plan, rough price estimate and ready-to-send reply in 4 steps :
         </p>
         <ol className="help-steps">
           {STEPS.map(s => (
@@ -55,7 +55,7 @@ export default function HelpModal({ open, onClose }) {
           ))}
         </ol>
         <div className="row between" style={{ marginTop: '14px' }}>
-          <span className="muted small">Tip: Click any highlighted quote to jump to its audit card.</span>
+          <span className="muted small">Quick tip: Click any vague wording pill in Panel 1 to jump straight to it in the message.</span>
           <button type="button" className="btn primary sm" onClick={onClose}>Got it</button>
         </div>
       </div>

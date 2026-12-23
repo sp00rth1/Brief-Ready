@@ -1,259 +1,187 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { analyze, MODE_LABEL } from './services/api.js'
-import { SAMPLE, scan, redact, resolve, idOf } from './lib/text.js'
+import './styles.css'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import SourcePanel from './components/SourcePanel.jsx'
-import AuditPanel from './components/AuditPanel.jsx'
 import BriefPanel from './components/BriefPanel.jsx'
-import ReplyBar from './components/ReplyBar.jsx'
+import HelpModal from './components/HelpModal.jsx'
+import AuditModal from './components/AuditModal.jsx'
 import Doodles from './components/Doodles.jsx'
 import Icon from './components/Icon.jsx'
-import './styles.css'
-import ScrollHint from './components/ScrollHint.jsx'
-import HelpModal from './components/HelpModal.jsx'
-
-const load = (k, d) => {
-  try {
-    const v = localStorage.getItem(k)
-    return v ? JSON.parse(v) : d
-  } catch {
-    return d
-  }
-}
-
-const save = (k, v) => {
-  try {
-    localStorage.setItem(k, JSON.stringify(v))
-  } catch {
-    /* storage unavailable */
-  }
-}
+import { analyze } from './services/api.js'
+import { SAMPLE, idOf, redact, resolve, scan } from './lib/text.js'
 
 const THEMES = [
   ['darkblue', 'Dark Blue'],
   ['dark', 'Dark'],
   ['light', 'Light'],
-  ['pink', 'Pastel Pink']
+  ['pink', 'Pastel Pink'],
 ]
 
-const initial = load('briefready:v2', {})
+function computeScore(slots = []) {
+  if (!Array.isArray(slots) || !slots.length) return 0
+  const points = slots.reduce(
+    (sum, s) => sum + (s.status === 'confirmed' ? 1 : s.status === 'unclear' ? 0.5 : 0),
+    0
+  )
+  return Math.round((points / slots.length) * 100)
+}
+
+function hasProjectDetails(input) {
+  const cleaned = input.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
+  if (!cleaned) return false
+
+  // Common greetings / casual openers with no project scope
+  const greetingOnly = /^(hi+|hello+|hey+|yo+|hola|namaste|sup|hii+|good\s+(morning|afternoon|evening)|how\s+are\s+you|test|testing|ok+|okay|thanks|thank\s+you)(\s+(there|bro|sir|maam|team|all|everyone))?$/i
+  if (greetingOnly.test(cleaned)) return false
+
+  // Check if it's too short (fewer than 5 words) and has no build/project keywords
+  const words = cleaned.split(' ')
+  const projectKeywords = /\b(website|web|site|app|page|pages|store|shop|ecommerce|menu|order|ordering|booking|portfolio|blog|logo|brand|design|build|make|create|develop|need|want|budget|deadline|launch|feature|dashboard|login|payment|redesign|ui|ux)\b/i
+  if (words.length < 5 && !projectKeywords.test(cleaned)) return false
+
+  return true
+}
 
 export default function App() {
-  const [theme, setTheme] = useState(() =>
-    load('briefready:theme', 'darkblue')
-  )
-
-  const [text, setText] = useState(initial.text || '')
-  const [analysis, setAnalysis] = useState(initial.analysis || null)
-  const [analyzedText, setAnalyzedText] = useState(
-    initial.analyzedText ?? initial.text ?? ''
-  )
-
-  const [epoch, setEpoch] = useState(0)
-  const reqId = useRef(0)
-
-  const [replyMode, setReplyMode] = useState(initial.replyMode || 'email')
-  const [active, setActive] = useState(null)
+  const [theme, setTheme] = useState(() => localStorage.getItem('br-theme') || 'darkblue')
+  const [text, setText] = useState('')
+  const [analysis, setAnalysis] = useState(null)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
   const [valid, setValid] = useState('')
-  const [toast, setToast] = useState('')
+  const [active, setActive] = useState(null)
+  const [replyMode, setReplyMode] = useState('email')
   const [helpOpen, setHelpOpen] = useState(false)
+  const [auditOpen, setAuditOpen] = useState(false)
+  const [toast, setToast] = useState('')
+  const toastTimer = useRef(null)
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    save('briefready:theme', theme)
+    document.documentElement.setAttribute('data-theme', theme)
+    localStorage.setItem('br-theme', theme)
   }, [theme])
 
-  useEffect(() => {
-    save('briefready:v2', {
-      text,
-      analysis,
-      analyzedText,
-      replyMode
-    })
-  }, [text, analysis, analyzedText, replyMode])
+  const notify = useCallback((msg) => {
+    setToast(msg)
+    clearTimeout(toastTimer.current)
+    toastTimer.current = setTimeout(() => setToast(''), 2600)
+  }, [])
 
-  useEffect(() => {
-    if (!toast) return
-
-    const t = setTimeout(() => setToast(''), 2200)
-    return () => clearTimeout(t)
-  }, [toast])
+  const copy = useCallback(
+    async (value, label = 'Text') => {
+      try {
+        await navigator.clipboard.writeText(value)
+        notify(`${label} copied!`)
+      } catch {
+        notify(`Could not copy ${label.toLowerCase()}.`)
+      }
+    },
+    [notify]
+  )
 
   const findings = useMemo(() => scan(text), [text])
-  const stale = !!analysis && text !== analyzedText
-
-  const verified = useMemo(() => {
-    if (!analysis) return []
-
-    const out = []
-
-    const push = (owner, q, status) => {
-      const r = resolve(analyzedText, q)
-
-      if (r) {
-        out.push({
-          owner,
-          qid: q.id,
-          s: r[0],
-          e: r[1],
-          status
-        })
-      }
-    }
-
-    analysis.slots.forEach(sl =>
-      sl.quotes.forEach(q => push(sl.slot, q, sl.status))
-    )
-
-    analysis.checklist.forEach(c =>
-      c.exact_quote && push(c.id, c, 'checklist')
-    )
-
-    return out
-  }, [analysis, analyzedText])
-
-  const evidence = useMemo(
-    () => (stale ? [] : verified),
-    [stale, verified]
+  const { evidence, foundQ } = useMemo(
+    () => (analysis ? resolve(text, analysis) : { evidence: [], foundQ: new Set() }),
+    [text, analysis]
   )
+  const score = useMemo(() => (analysis ? computeScore(analysis.slots) : 0), [analysis])
 
-  const foundQ = useMemo(
-    () => new Set(verified.map(e => e.qid)),
-    [verified]
-  )
-
-  const score = analysis
-    ? Math.round(
-        (analysis.slots.filter(s => s.status === 'confirmed').length / 6) * 100
-      )
-    : 0
-
-  const copy = async (s, label) => {
-    try {
-      await navigator.clipboard.writeText(s)
-    } catch {
-      const a = document.createElement('textarea')
-      a.value = s
-      document.body.appendChild(a)
-      a.select()
-      document.execCommand('copy')
-      a.remove()
-    }
-
-    setToast(`${label} copied to clipboard`)
-  }
-
-  async function run() {
-    if (!text.trim()) {
-      setValid('Paste a client message before analyzing.')
+  const onAnalyze = async () => {
+    const trimmed = text.trim()
+    if (!hasProjectDetails(trimmed)) {
+      setHelpOpen(true)
+      setValid('Please add a few details about what you want to build (pages, features, timeline, or budget).')
       return
     }
-
-    const id = ++reqId.current
-    const sent = text
-
     setValid('')
-    setError('')
     setLoading(true)
     setActive(null)
-
     try {
-      const r = await analyze(sent)
-
-      if (id !== reqId.current) return
-
-      setAnalysis(r)
-      setAnalyzedText(sent)
-    } catch (e) {
-      if (id === reqId.current) {
-        setError(e.message || 'Something went wrong while analyzing.')
-      }
+      const result = await analyze(trimmed)
+      setAnalysis(result)
+      notify('Analysis complete.')
+    } catch (err) {
+      setValid(err?.message || 'Failed to analyze request. Please try again.')
     } finally {
-      if (id === reqId.current) setLoading(false)
+      setLoading(false)
     }
   }
 
-  const resetWorkspace = () => {
-    reqId.current++
+  const onSample = () => {
+    setText(SAMPLE)
+    setValid('')
+    setActive(null)
+  }
 
+  const onClear = () => {
     setText('')
     setAnalysis(null)
-    setAnalyzedText('')
+    setValid('')
     setActive(null)
-    setError('')
-    setValid('')
-    setLoading(false)
-    setEpoch(n => n + 1)
   }
 
-  const editText = t => {
-    if (!t.trim() && analysis) {
-      resetWorkspace()
-      return
-    }
-
-    setText(t)
-    setValid('')
+  const onRedact = () => {
+    setText((prev) => redact(prev))
+    notify('Sensitive data redacted.')
   }
 
-  const focusOwner = owner => {
-    setActive(owner)
-
-    setTimeout(() => {
-      document.getElementById(idOf(owner))?.focus({
-        preventScroll: false
-      })
-    }, 50)
+  const onSelectSlot = (id) => {
+    setActive(id)
+    const el = document.getElementById(idOf(id))
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }
 
-  // Updates one requirement by its slot name.
-  // Changes persist through the save effect above.
-  const patchSlot = (slot, p) =>
-    setAnalysis(a =>
-      a
-        ? {
-            ...a,
-            slots: a.slots.map(s =>
-              s.slot === slot ? { ...s, ...p } : s
-            )
-          }
-        : a
-    )
+  const onEvidence = (ev) => {
+    if (ev?.owner) setActive(ev.owner)
+  }
+
+  const patchSlot = (slotName, patch) => {
+    setAnalysis((prev) => {
+      if (!prev) return prev
+      return {
+        ...prev,
+        slots: prev.slots.map((sl) => (sl.slot === slotName ? { ...sl, ...patch } : sl)),
+      }
+    })
+  }
+
+  const setChecklist = (checklist) => {
+    setAnalysis((prev) => (prev ? { ...prev, checklist } : prev))
+  }
+
+  const setQuestions = (questions) => {
+    setAnalysis((prev) => (prev ? { ...prev, questions } : prev))
+  }
 
   return (
     <div className="app">
       <Doodles />
 
       <header className="top">
-        <span className="top-spacer" aria-hidden="true" />
-
+        <div className="top-spacer" />
         <div className="brand">
           <h1 className="logo-word">BRIEFREADY</h1>
-          <p className="tagline">
-            Because every great project starts with the right questions.
-          </p>
+          <p className="tagline">Because every great project starts with the right questions.</p>
         </div>
-
-        <div className="row top-right">
-         <button
-          type="button"
-          className="btn sm help-trigger"
-          onClick={() => setHelpOpen(true)}
+        <div className="top-right row">
+          <button
+            type="button"
+            className="btn sm help-trigger"
+            onClick={() => setHelpOpen(true)}
           >
-          How to use ?
-        </button>
+            How to use?
+          </button>
 
-          <span className="badge neutral" title="Set VITE_USE_MOCK in .env">
-            {MODE_LABEL}
-          </span>
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => setAuditOpen(true)}
+          >
+            <Icon n="list" size={14} />
+            Audit
+          </button>
 
           <label className="theme">
-            Theme
-            <select
-              value={theme}
-              onChange={e => setTheme(e.target.value)}
-            >
+            <span>Theme</span>
+            <select value={theme} onChange={(e) => setTheme(e.target.value)} aria-label="Theme">
               {THEMES.map(([k, l]) => (
                 <option key={k} value={k}>
                   {l}
@@ -264,100 +192,54 @@ export default function App() {
         </div>
       </header>
 
-      {error && (
-        <div className="callout bad banner" role="alert">
-          <div className="row">
-            <Icon n="alert" />
-            <strong>Analysis failed</strong>
-          </div>
-
-          <p>{error}</p>
-
-          <button className="btn sm" onClick={run}>
-            Try again
-          </button>
-        </div>
-      )}
-
-      {stale && (
-        <div className="callout banner" role="status">
-          <span>
-            The message changed since the last analysis, so highlights
-            are hidden and these results may be out of date.
-          </span>
-
-          <button
-            className="btn sm"
-            onClick={run}
-            disabled={loading}
-          >
-            Re-analyze
-          </button>
-        </div>
-      )}
-
-      <main className={`board${stale ? ' stale' : ''}`}>
+      <main className="board">
         <SourcePanel
           text={text}
-          setText={editText}
+          setText={setText}
           evidence={evidence}
           active={active}
-          onEvidence={ev => focusOwner(ev.owner)}
+          onEvidence={onEvidence}
           findings={findings}
           valid={valid}
           loading={loading}
-          onAnalyze={run}
-          onRedact={() => setText(redact(text))}
-          onSample={() => {
-            setText(SAMPLE)
-            setValid('')
-          }}
-          onClear={resetWorkspace}
-        />
-
-        <AuditPanel
-          key={'a' + epoch}
-          analysis={analysis}
-          loading={loading}
-          active={active}
-          onSelect={setActive}
-          patchSlot={patchSlot}
-          foundQ={foundQ}
+          onAnalyze={onAnalyze}
+          onRedact={onRedact}
+          onSample={onSample}
+          onClear={onClear}
         />
 
         <BriefPanel
-          key={'b' + epoch}
           analysis={analysis}
           loading={loading}
           score={score}
           active={active}
-          onSelect={setActive}
+          onSelect={onSelectSlot}
           foundQ={foundQ}
-          setChecklist={checklist =>
-            setAnalysis(a => ({ ...a, checklist }))
-          }
-          setQuestions={questions =>
-            setAnalysis(a => ({ ...a, questions }))
-          }
+          setChecklist={setChecklist}
+          setQuestions={setQuestions}
+          replyMode={replyMode}
+          setReplyMode={setReplyMode}
           copy={copy}
-          notify={setToast}
-          sourceText={analyzedText}
+          notify={notify}
+          sourceText={text}
         />
       </main>
 
-      <ReplyBar
-        questions={analysis?.questions || []}
-        mode={replyMode}
-        setMode={setReplyMode}
-        copy={copy}
+      <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
+
+      <AuditModal
+        open={auditOpen}
+        onClose={() => setAuditOpen(false)}
+        analysis={analysis}
+        active={active}
+        onSelect={onSelectSlot}
+        patchSlot={patchSlot}
+        foundQ={foundQ}
       />
 
       <div className="toast" role="status" aria-live="polite">
         {toast}
       </div>
-
-      <ScrollHint />
-      <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   )
 }
