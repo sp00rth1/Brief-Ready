@@ -11,7 +11,7 @@ Sarah (sarah@crumbandco.example, 555-019-2834)`
 // ---- Sensitive data (PII / secrets) detection & redaction ----
 const SENSITIVE = [
   ['email', /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi],
-  ['phone', /\b(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}\b/g],
+  ['phone', /(?:\+91[\s.-]?)?[6-9]\d{4}[\s.-]?\d{5}|(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}/g],
   ['API key', /\b(?:sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{20,})\b/g],
   ['password', /\b(?:password|passwd|pwd)\s*[:=]\s*\S+/gi],
 ]
