@@ -1,5 +1,11 @@
 # BriefReady
 
+## Live Demo
+
+**Try it here:** https://brief-ready-six-psi.vercel.app/
+
+> **Note:** The backend is hosted on Render's free tier. If it has been idle, the first **Analyze** request may take **30–60 seconds** to wake up. Subsequent requests will be fast.
+
 > Because every great project starts with the right questions.
 
 **BriefReady** turns messy, vague client messages (emails, WhatsApp chats, rough briefs) into a structured **Requirements Audit**, an editable **Draft Brief**, a live **Checklist**, a **Quote & Timeline Estimator**, and a ready-to-send clarifying reply—while catching sensitive data and scope-creep traps before you quote.
