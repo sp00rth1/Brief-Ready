@@ -22,7 +22,10 @@ from briefready.rules import rule_based_analyze
 
 MAX_TEXT_CHARS = 20_000
 RATE_LIMIT_PER_MINUTE = 30
-DEFAULT_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
+DEFAULT_ORIGINS = (
+    "https://brief-ready-six-psi.vercel.app,"
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
+)
 
 DIST_DIR = os.path.join(BASE_DIR, "dist")
 app = Flask(__name__, static_folder=None)
@@ -30,7 +33,18 @@ app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
 # Behind a hosting proxy, set TRUST_PROXY=1 so the rate limit counts each visitor separately
 if os.getenv("TRUST_PROXY", "").isdigit():
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=int(os.environ["TRUST_PROXY"]))
-CORS(app, origins=[o.strip() for o in os.getenv("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()])
+
+allowed_origins = [
+    o.strip()
+    for o in os.getenv("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",")
+    if o.strip()
+]
+CORS(
+    app,
+    origins=allowed_origins,
+    methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
+)
 
 # 6-hour lazy FX cache (rates per 1 USD)
 FX_URL = "https://api.frankfurter.dev/v2/rates?base=USD&quotes=INR,EUR,GBP,CAD,AUD,AED"
@@ -90,6 +104,7 @@ def health() -> Any:
             "providers": list(PROVIDER_STYLES.keys()),
         }
     )
+
 
 @app.get("/fx")
 def get_fx_rate() -> Any:
@@ -238,6 +253,7 @@ def analyze_route() -> Any:
         normalized["warning"] = warning
 
     return jsonify(normalized)
+
 
 @app.route("/", defaults={"path": ""})
 @app.route("/<path:path>")
