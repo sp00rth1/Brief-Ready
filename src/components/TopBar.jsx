@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Sparkles,
   History,
   KeyRound,
   Download,
@@ -8,6 +7,7 @@ import {
   X,
   ShieldCheck,
 } from 'lucide-react';
+import logoImg from './logo.jpeg';
 
 const PROVIDERS = [
   { value: 'auto', label: 'Auto (Balanced)' },
@@ -66,7 +66,11 @@ export default function TopBar({
         title="Back to welcome screen"
       >
         <div className="brand-icon">
-          <Sparkles size={18} />
+          <img
+            src={logoImg}
+            alt="BriefReady logo"
+            className="brand-logo-img"
+          />
         </div>
         <div>
           <div className="brand-title">BriefReady</div>
